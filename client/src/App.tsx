@@ -45,6 +45,7 @@ import { InstallSkillModal } from './components/InstallSkillModal';
 import { LiveLogModal } from './components/LiveLogModal';
 import { OverviewPanel } from './components/OverviewPanel';
 import { SettingsPanel } from './components/SettingsPanel';
+import { SkillConflictModal } from './components/SkillConflictModal';
 import { SkillDrawer } from './components/SkillDrawer';
 import { SparseDiffModal } from './components/SparseDiffModal';
 import { t } from './i18n/translations';
@@ -121,6 +122,7 @@ export function App() {
   const [installOpen, setInstallOpen] = useState(false);
   const [privateInstallAt, setPrivateInstallAt] = useState<string>();
   const [sparseDiffSkill, setSparseDiffSkill] = useState<string | null>(null);
+  const [conflictTarget, setConflictTarget] = useState<{ skillName: string; preferredKeepPath?: string } | null>(null);
   const [prefillSparseSkill, setPrefillSparseSkill] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [copiedMd, setCopiedMd] = useState(false);
@@ -252,6 +254,37 @@ export function App() {
       setCheckingUpdates(false);
     }
   }, []);
+
+  const handleLiveUpdateFinished = useCallback(async (nextSnapshot?: SnapshotData) => {
+    if (nextSnapshot) {
+      setSnapshot(nextSnapshot);
+      setFromCache(false);
+    } else {
+      await handleRescan();
+    }
+    await handleCheckUpdates();
+  }, [handleRescan, handleCheckUpdates]);
+
+  const handleCloseLiveUpdate = useCallback(() => {
+    setLiveUpdateOpen(false);
+  }, []);
+
+  const handleOpenConflict = useCallback((skillName: string, preferredKeepPath?: string) => {
+    setConflictTarget({ skillName, preferredKeepPath });
+  }, []);
+
+  const handleConflictResolved = useCallback((nextSnapshot: SnapshotData) => {
+    setSnapshot(nextSnapshot);
+    setFromCache(false);
+    setConflictTarget(null);
+    void handleCheckUpdates();
+  }, [handleCheckUpdates]);
+
+  const handleSyncedSnapshot = useCallback((nextSnapshot: SnapshotData) => {
+    setSnapshot(nextSnapshot);
+    setFromCache(false);
+    void handleCheckUpdates();
+  }, [handleCheckUpdates]);
 
   const handleConfirmedUpToDate = useCallback((skillName: string, remoteCommit: string) => {
     const skill = snapshot?.skills.find((item) => item.name === skillName && item.scope !== 'system');
@@ -569,6 +602,7 @@ export function App() {
                 onSelectSkill={setSelectedSkill}
                 onJumpToAgent={(id) => setActiveView({ kind: 'agent', agentId: id })}
                 onFixDiagnostic={handleFixDiagnostic}
+                onOpenConflict={(skillName) => handleOpenConflict(skillName)}
                 onDismissDiagnostics={handleDismissDiagnostics}
                 onOpenLiveUpdate={() => setLiveUpdateOpen(true)}
                 onOpenInstall={() => setInstallOpen(true)}
@@ -670,11 +704,18 @@ export function App() {
       <LiveLogModal
         open={liveUpdateOpen}
         lang={lang}
-        onFinished={() => {
-          void handleRescan();
-          void handleCheckUpdates();
-        }}
-        onClose={() => setLiveUpdateOpen(false)}
+        onFinished={handleLiveUpdateFinished}
+        onOpenConflict={handleOpenConflict}
+        onSyncedSnapshot={handleSyncedSnapshot}
+        onClose={handleCloseLiveUpdate}
+      />
+
+      <SkillConflictModal
+        skillName={conflictTarget?.skillName ?? null}
+        initialKeepPath={conflictTarget?.preferredKeepPath}
+        lang={lang}
+        onResolved={handleConflictResolved}
+        onClose={() => setConflictTarget(null)}
       />
 
       {installOpen && snapshot && (

@@ -70,6 +70,7 @@ export const TRANSLATIONS = {
     diagCollapse: '收起列表',
     diagHealthy: '所有软链接与技能目录状态正常，未检测到断链、重名拷贝或版本不一致。',
     diagFixBtn: '一键修复',
+    diagResolveBtn: '处理冲突',
     dismissDiag: '不再提示',
     dismissAllDiags: '全部不再提示',
     closeDiagBanner: '暂时关闭',
@@ -95,6 +96,7 @@ export const TRANSLATIONS = {
     badgePartial: '部分共享',
     badgeExclusive: '单端专属',
     badgeNative: '原生',
+    badgeManifest: '清单',
     badgeBroken: '断链',
     sourceLocalLabel: 'Local 稀疏源',
     sourceDirLabel: '本地目录',
@@ -125,6 +127,7 @@ export const TRANSLATIONS = {
     modeSymlink: 'Symlink',
     modeDirectory: '实体目录',
     modeNative: '原生读取',
+    modeManifest: '清单 (skills.json)',
     mountManageTitle: '按需启用 / 卸载到各 Agent:',
     mountActionDisable: '点击停用 / 卸载',
     mountActionEnable: '点击启用 / 挂载',
@@ -210,7 +213,36 @@ export const TRANSLATIONS = {
     liveUpdating: '正在执行升级，请稍候…',
     liveUpdateSuccess: '升级执行完成 (退出码 0)',
     liveUpdateFailed: '升级退出，退出码 {code}',
+    liveSyncBannerTitle: '检测到已托管技能有外部更新',
+    liveSyncBannerDesc: '以下技能已由 Hub 托管，但外部 CLI 刚刚向 ~/.agents/skills/ 写入了副本，可直接同步回 Hub 并恢复各端软链：',
+    liveSyncInspectBtn: '查看差异并同步',
+    liveSyncQuickBtn: '直接同步新版回 Hub',
+    liveSyncingBtn: '正在同步…',
+    liveSyncDoneBadge: '已同步回 Hub',
+    liveSyncExternalOlderBadge: '外部副本较旧',
+    liveSyncIdenticalBadge: '内容一致',
     closeBtn: '关闭',
+    conflictTitle: '处理技能冲突：{name}',
+    conflictLoading: '正在检查副本差异与挂载状态…',
+    conflictCopyHeading: '选择要保留的版本（其余副本将备份后合并清理）',
+    conflictRecommendedBadge: '推荐保留',
+    conflictLocationManaged: 'Hub 托管本体',
+    conflictLocationShared: '共享池 (~/.agents/skills)',
+    conflictLocationPrivate: 'Agent 私有目录',
+    conflictLocationExternal: '外部目录',
+    conflictUpdatedLabel: '最近修改:',
+    conflictFilesLabel: '{count} 个文件',
+    conflictMountsLabel: '当前挂载:',
+    conflictMountsNone: '暂无客户端挂载',
+    conflictMountIssuesHeading: '受阻的挂载路径（将在修复时自动备份并重新指向保留本体）',
+    conflictMountIssueLink: '{agent} 的软链接目前指向 {target}',
+    conflictMountIssueDir: '{agent} 目录下存在同名实体目录 {entry}',
+    conflictDiffHeading: '版本内容差异预览',
+    conflictDiffPair: '将被覆盖/清理的 {from} → 保留版本 {to}',
+    conflictNoDiff: '各副本文件内容完全一致，确认后将直接清理多余副本并修复挂载。',
+    conflictMountOnlyNotice: '未发现多余副本，确认后将自动备份占用路径并恢复 Hub 托管挂载。',
+    conflictApplyMerge: '备份并按选定版本合并',
+    conflictApplyMount: '备份并修复挂载',
     sparseDiffTitle: '上游差异对比：{name}',
     sparseBranchPath: '仓库分支: {branch} · 子目录: {subPath}',
     sparseNoChanges: '当前本地文件与上游最新提交内容完全一致，无需覆盖。',
@@ -323,6 +355,7 @@ export const TRANSLATIONS = {
     diagCollapse: 'Collapse',
     diagHealthy: 'All symlinks and skill directories look healthy with zero conflicts or broken links.',
     diagFixBtn: 'Quick Fix',
+    diagResolveBtn: 'Resolve',
     dismissDiag: 'Dismiss',
     dismissAllDiags: 'Dismiss all',
     closeDiagBanner: 'Close',
@@ -348,6 +381,7 @@ export const TRANSLATIONS = {
     badgePartial: 'Partial',
     badgeExclusive: 'Exclusive',
     badgeNative: 'Native',
+    badgeManifest: 'Manifest',
     badgeBroken: 'Broken',
     sourceLocalLabel: 'Local / Sparse',
     sourceDirLabel: 'Local folder',
@@ -377,6 +411,7 @@ export const TRANSLATIONS = {
     modeSymlink: 'Symlink',
     modeDirectory: 'Directory',
     modeNative: 'Native read',
+    modeManifest: 'skills.json',
     mountManageTitle: 'Toggle Agent Mounts:',
     mountActionDisable: 'Click to unmount',
     mountActionEnable: 'Click to mount',
@@ -459,7 +494,36 @@ export const TRANSLATIONS = {
     liveUpdating: 'Running update stream…',
     liveUpdateSuccess: 'Update completed (exit code 0)',
     liveUpdateFailed: 'Exited with code {code}',
+    liveSyncBannerTitle: 'External Updates Detected for Managed Skills',
+    liveSyncBannerDesc: 'These Hub-managed skills now also have an external copy in ~/.agents/skills/ written by the CLI. Sync them back to Hub to stay unified:',
+    liveSyncInspectBtn: 'Inspect Diff & Sync',
+    liveSyncQuickBtn: 'Sync Latest to Hub',
+    liveSyncingBtn: 'Syncing…',
+    liveSyncDoneBadge: 'Synced to Hub',
+    liveSyncExternalOlderBadge: 'External older',
+    liveSyncIdenticalBadge: 'Identical',
     closeBtn: 'Close',
+    conflictTitle: 'Resolve Skill Conflict: {name}',
+    conflictLoading: 'Inspecting copies and agent mounts…',
+    conflictCopyHeading: 'Choose the version to keep (other copies will be backed up before cleanup)',
+    conflictRecommendedBadge: 'Recommended',
+    conflictLocationManaged: 'Hub Managed',
+    conflictLocationShared: 'Shared Pool (~/.agents/skills)',
+    conflictLocationPrivate: 'Agent Private',
+    conflictLocationExternal: 'External',
+    conflictUpdatedLabel: 'Updated:',
+    conflictFilesLabel: '{count} file(s)',
+    conflictMountsLabel: 'Mounts:',
+    conflictMountsNone: 'No active mounts',
+    conflictMountIssuesHeading: 'Occupied Mount Paths (will be backed up and relinked to kept copy)',
+    conflictMountIssueLink: '{agent} link currently points to {target}',
+    conflictMountIssueDir: 'Separate folder {entry} occupies {agent} skills directory',
+    conflictDiffHeading: 'Content Diff Preview',
+    conflictDiffPair: 'Discarded {from} → Kept {to}',
+    conflictNoDiff: 'All copies have identical file contents. Confirming will clean up duplicates and repair mounts.',
+    conflictMountOnlyNotice: 'No extra copies found. Confirming will back up the occupied path and restore Hub mounts.',
+    conflictApplyMerge: 'Backup & Merge Selected Version',
+    conflictApplyMount: 'Backup & Repair Mounts',
     sparseDiffTitle: 'Upstream Diff: {name}',
     sparseBranchPath: 'Branch: {branch} · Subpath: {subPath}',
     sparseNoChanges: 'Local files already match the latest upstream commit.',
@@ -527,7 +591,18 @@ export function formatDiagnosticMessage(issue: DiagnosticIssue, lang: AppLanguag
   const p = issue.diagnosticParams ?? {};
   switch (issue.code) {
     case 'MANAGED_MOUNT_FAILED':
-      return p.reason === 'codex-disabled' ? 'Codex has disabled this skill. Check skills.config in config.toml.' : issue.message;
+      if (p.reason === 'codex-disabled') return 'Codex has disabled this skill. Check skills.config in config.toml.';
+      if (p.reason === 'antigravity-manifest') return `Failed to sync Antigravity skills.json manifest: ${p.detail ?? issue.message}`;
+      if (p.reason === 'existing-link') {
+        return `${p.agentName ?? 'Agent'} skill link points elsewhere (${p.actualTarget || p.entryPath || ''}) instead of Hub managed directory.`;
+      }
+      if (p.reason === 'existing-directory') {
+        return `A separate directory (${p.entryPath ?? ''}) occupies the ${p.agentName ?? 'agent'} skills folder and blocks Hub mounting.`;
+      }
+      if (p.reason === 'mount-error') {
+        return `Failed to mount Hub skill in ${p.agentName ?? 'agent'} (${p.entryPath ?? ''}): ${p.detail ?? issue.message}`;
+      }
+      return issue.message;
     case 'BROKEN_LINK':
       return `Broken symlink inside ${p.agentName ?? 'agent'} skills directory (target missing).`;
     case 'CROSS_AGENT_LINK':

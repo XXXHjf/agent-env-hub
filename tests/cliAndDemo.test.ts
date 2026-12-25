@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { promisify } from 'node:util';
+import { getHomePaths } from '../server/core/paths.js';
 import { createApp } from '../server/index.js';
+
+const execFileAsync = promisify(execFile);
 
 test('demoMode serves synthetic snapshot, remote check, export, and settings cleanly', async () => {
   const originalCwd = process.cwd();
@@ -98,4 +105,35 @@ test('install streaming and reveal routes accept known references in demo mode',
   assert.equal((await post(reveal, { kind: 'agent', id: 'codex' })).status, 200);
   assert.equal((await post(reveal, { kind: 'backup', id: '../../other' })).status, 404);
   assert.equal((await post(reveal, { path: 'C:/Windows' })).status, 400);
+});
+
+test('CLI --sync reconciles managed skill links and Antigravity skills.json in one shot', async (t) => {
+  const tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-cli-sync-'));
+  t.after(() => fs.rm(tmpHome, { recursive: true, force: true }));
+  const paths = getHomePaths(tmpHome);
+  const managedSkillDir = path.join(paths.managedSkillsDir, 'sync-demo');
+  await fs.mkdir(managedSkillDir, { recursive: true });
+  await fs.writeFile(path.join(managedSkillDir, 'SKILL.md'), '---\nname: sync-demo\ndescription: demo\n---\n', 'utf8');
+  await fs.writeFile(paths.managedScopesFile, JSON.stringify({ 'sync-demo': { mode: 'global' } }), 'utf8');
+  await fs.mkdir(paths.antigravitySkillsDir, { recursive: true });
+  await fs.mkdir(paths.claudeSkillsDir, { recursive: true });
+
+  const { stdout } = await execFileAsync(
+    process.execPath,
+    ['--import', 'tsx', 'server/cli.ts', '--sync'],
+    {
+      cwd: process.cwd(),
+      env: { ...process.env, HOME: tmpHome, USERPROFILE: tmpHome },
+      windowsHide: true,
+    },
+  );
+
+  assert.match(stdout, /Synced 1 managed skill\(s\) across 2 agent\(s\) \(0 diagnostic\(s\)\)/);
+  const canonicalReal = await fs.realpath(managedSkillDir);
+  assert.equal(await fs.realpath(path.join(paths.claudeSkillsDir, 'sync-demo')), canonicalReal);
+  assert.equal(await fs.realpath(path.join(paths.antigravitySkillsDir, 'sync-demo')), canonicalReal);
+  const manifest = JSON.parse(await fs.readFile(paths.antigravitySkillsManifestPath, 'utf8')) as {
+    entries?: Array<{ include_only?: string[] }>;
+  };
+  assert.deepEqual(manifest.entries?.[0]?.include_only, ['sync-demo']);
 });

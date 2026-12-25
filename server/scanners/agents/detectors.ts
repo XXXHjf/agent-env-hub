@@ -19,6 +19,7 @@ import {
   extractSafeYamlMcpServers,
 } from '../../core/sanitizer.js';
 import { scanSkillsDirectory, type ScannedSkillDirEntry } from '../skills/junctionResolver.js';
+import { readAntigravityManifestSkills } from '../../updaters/antigravityManifest.js';
 import { probeVersion } from '../versionProbe.js';
 
 const execFileAsync = promisify(execFile);
@@ -114,6 +115,18 @@ export const antigravityDetector: AgentDetector = {
 
     if (installed) {
       skillEntries = await scanSkillsDirectory(paths.antigravitySkillsDir);
+      const manifest = await readAntigravityManifestSkills(paths);
+      if (manifest.exists) {
+        configFilesRead.push(paths.antigravitySkillsManifestPath);
+        const seenKeys = new Set(skillEntries.map((entry) => entry.canonicalKey));
+        for (const entry of manifest.entries) {
+          if (!seenKeys.has(entry.canonicalKey)) {
+            seenKeys.add(entry.canonicalKey);
+            skillEntries.push(entry);
+          }
+        }
+        skillEntries.sort((a, b) => a.folderName.localeCompare(b.folderName));
+      }
 
       const configJsonPath = path.join(paths.antigravityConfigDir, 'config.json');
       const configJson = await readJsonSafe(configJsonPath);

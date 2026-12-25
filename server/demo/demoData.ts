@@ -1,12 +1,20 @@
 import type {
   BackupRecord,
+  DiagnosticIssue,
+  ManagedSyncCandidate,
   RemoteCheckResult,
+  SkillConflictCopy,
+  SkillConflictInspectResult,
   SkillDocResponse,
+  SkillMountConflict,
   SnapshotData,
   SparseDiffResult,
   SparseSourcesMap,
 } from '../../shared/types.js';
+import { createTwoFilesPatch } from 'diff';
+import { normalizePathKey } from '../core/paths.js';
 import { getToolGuidance } from '../scanners/env/toolGuidance.js';
+import { SkillConflictError } from '../updaters/skillConflicts.js';
 
 export function buildDemoSnapshot(): SnapshotData {
   const now = new Date().toISOString();
@@ -850,6 +858,125 @@ export function buildDemoSnapshot(): SnapshotData {
     tool.guidance = getToolGuidance(tool, { platform: 'win32', arch: 'x64' });
   }
   return snapshot;
+}
+
+const DEMO_SYNC: ManagedSyncCandidate = {
+  skillName: 'modern-web-guidance',
+  managedPath: '~/.agent-env-hub/skills/modern-web-guidance',
+  externalPath: '~/.agents/skills/modern-web-guidance',
+  hasContentDiff: true,
+  managedUpdatedAt: '2026-11-14T16:40:00.000Z',
+  externalUpdatedAt: '2026-11-27T08:30:00.000Z',
+};
+const DEMO_NEW_HASH = '9c881f2a7b45de12';
+const DEMO_BACKUP_DIR = '~/.agent-env-hub/backups';
+const DEMO_MOUNTS: SkillMountConflict[] = [
+  {
+    diagnosticId: 'managed:antigravity:modern-web-guidance', agentId: 'antigravity', agentName: 'Antigravity',
+    entryPath: '~/.gemini/config/skills/modern-web-guidance', entryKind: 'symlink', actualTarget: DEMO_SYNC.externalPath,
+  },
+  {
+    diagnosticId: 'managed:claude-code:modern-web-guidance', agentId: 'claude-code', agentName: 'Claude Code',
+    entryPath: '~/.claude/skills/modern-web-guidance', entryKind: 'symlink', actualTarget: DEMO_SYNC.externalPath,
+  },
+];
+
+export function buildDemoSyncCandidates(): ManagedSyncCandidate[] {
+  return [{ ...DEMO_SYNC }];
+}
+
+export function applyDemoSkillUpdate(snapshot: SnapshotData, postUpdateConflict: boolean, resolvedKeepPath?: string): void {
+  if (!postUpdateConflict && !resolvedKeepPath) return;
+  const skill = snapshot.skills.find(item => item.name === DEMO_SYNC.skillName)!;
+  const managed = {
+    ...skill,
+    canonicalPath: DEMO_SYNC.managedPath,
+    inSharedPool: false,
+    managedScope: { mode: 'global' } as const,
+    contentHash: resolvedKeepPath === DEMO_SYNC.externalPath ? DEMO_NEW_HASH : skill.contentHash,
+    attachments: skill.attachments
+      .filter(item => !postUpdateConflict || !DEMO_MOUNTS.some(mount => mount.agentId === item.agentId))
+      .map(item => ({
+        ...item,
+        mode: 'junction' as const,
+        linkPath: item.agentId === 'codex' ? '~/.codex/skills/modern-web-guidance' : item.linkPath,
+        targetPath: DEMO_SYNC.managedPath,
+      })),
+    diagnostics: [...skill.diagnostics],
+  };
+  snapshot.skills[snapshot.skills.indexOf(skill)] = managed;
+  if (postUpdateConflict) {
+    const divergent: DiagnosticIssue = {
+      id: 'divergent:' + skill.name, code: 'DIVERGENT_COPY', severity: 'error', skillName: skill.name,
+      message: '检测到 2 份同名独立副本且文件内容哈希不一致',
+      diagnosticParams: { count: 2 }, paths: [DEMO_SYNC.managedPath, DEMO_SYNC.externalPath],
+    };
+    const mountIssues: DiagnosticIssue[] = DEMO_MOUNTS.map(mount => ({
+      id: mount.diagnosticId, code: 'MANAGED_MOUNT_FAILED', severity: 'warning', skillName: skill.name,
+      message: mount.agentName + ' 中的技能链接指向了其他位置（' + DEMO_SYNC.externalPath + '），未指向 Hub 托管目录',
+      paths: [mount.entryPath, DEMO_SYNC.managedPath],
+      diagnosticParams: {
+        reason: 'existing-link', agentId: mount.agentId, agentName: mount.agentName,
+        entryPath: mount.entryPath, actualTarget: DEMO_SYNC.externalPath,
+      },
+    }));
+    managed.diagnostics.push(divergent, ...mountIssues);
+    snapshot.diagnostics.push(divergent, ...mountIssues);
+    snapshot.skills.push({
+      ...skill,
+      id: skill.id + '-external',
+      scope: 'partial',
+      contentHash: DEMO_NEW_HASH,
+      attachments: skill.attachments
+        .filter(item => item.mode === 'native' || DEMO_MOUNTS.some(mount => mount.agentId === item.agentId))
+        .map(item => ({ ...item, targetPath: DEMO_SYNC.externalPath })),
+      diagnostics: [divergent],
+    });
+  }
+  for (const detail of Object.values(snapshot.agentDetails)) {
+    const original = detail.skills.find(item => item.id === skill.id);
+    if (!original) continue;
+    const entries = snapshot.skills.filter(item => item.name === skill.name).flatMap(copy =>
+      copy.attachments.filter(item => item.agentId === detail.id).map(attachment => ({
+        ...original, id: copy.id, canonicalPath: copy.canonicalPath, entryPath: attachment.linkPath, mode: attachment.mode,
+        sharedWithAgents: copy.attachments.filter(item => item.agentId !== detail.id).map(item => item.agentId),
+      })));
+    detail.skills.splice(detail.skills.indexOf(original), 1, ...entries);
+    const detection = snapshot.agents.find(item => item.id === detail.id);
+    if (detection) detection.summary.skillCount = detail.skills.length;
+  }
+}
+
+export function buildDemoConflictInspect(skillName: string, keepPath?: string): SkillConflictInspectResult {
+  if (skillName !== DEMO_SYNC.skillName) throw new SkillConflictError('未找到可修复的同名技能冲突。', 404);
+  const snapshot = buildDemoSnapshot();
+  applyDemoSkillUpdate(snapshot, true);
+  const copies: SkillConflictCopy[] = snapshot.skills.filter(skill => skill.name === skillName).map(skill => ({
+    skillId: skill.id, canonicalPath: skill.canonicalPath, isManaged: Boolean(skill.managedScope),
+    locationKind: skill.managedScope ? 'managed' : 'shared-pool',
+    locationLabel: skill.managedScope ? 'Hub 托管目录' : '~/.agents/skills 共享池',
+    updatedAt: skill.managedScope ? DEMO_SYNC.managedUpdatedAt : DEMO_SYNC.externalUpdatedAt,
+    fileCount: skill.fileCount, contentHash: skill.contentHash, hasSkillMd: skill.hasSkillMd,
+    attachments: skill.attachments.map(({ agentId, agentName, mode, linkPath }) => ({ agentId, agentName, mode, linkPath })),
+  }));
+  const recommendedKeepPath = DEMO_SYNC.externalPath;
+  const selected = copies.find(copy => normalizePathKey(copy.canonicalPath) === normalizePathKey(keepPath ?? recommendedKeepPath));
+  if (!selected) throw new SkillConflictError('保留路径必须是本次检查发现的技能副本。');
+  const other = copies.find(copy => copy !== selected)!;
+  const oldText = '# Modern Web Guidance\n\nUse native dialogs for modal flows.\n';
+  const newText = oldText + 'Restore focus to the trigger when a dialog closes.\n';
+  return {
+    skillName, hasManagedCopy: true, managedPath: DEMO_SYNC.managedPath, recommendedKeepPath,
+    selectedKeepPath: selected.canonicalPath, copies, mountConflicts: DEMO_MOUNTS.map(mount => ({ ...mount })),
+    diffs: [{
+      fromPath: other.canonicalPath, fromLabel: other.locationLabel,
+      toPath: selected.canonicalPath, toLabel: selected.locationLabel,
+      changedFiles: [{ path: 'SKILL.md', status: 'modified' }],
+      unifiedDiff: createTwoFilesPatch('before/SKILL.md', 'after/SKILL.md',
+        selected.isManaged ? newText : oldText, selected.isManaged ? oldText : newText),
+    }],
+    backupDirPreview: DEMO_BACKUP_DIR,
+  };
 }
 
 export const DEMO_SPARSE_SOURCES: SparseSourcesMap = {

@@ -9,6 +9,7 @@ import { getHomePaths } from '../server/core/paths.js';
 import { antigravityDetector, claudeCodeDetector, codexDetector } from '../server/scanners/agents/detectors.js';
 import { runFullScan } from '../server/scanners/runFullScan.js';
 import { saveManagedScope } from '../server/updaters/managedSkills.js';
+import { formatManifestPath } from '../server/updaters/antigravityManifest.js';
 
 test('migrate from native discovery, expand globally on rescan, shrink, and preserve conflicting files', async t => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-scope-'));
@@ -46,13 +47,19 @@ test('migrate from native discovery, expand globally on rescan, shrink, and pres
   assert.deepEqual(links(), ['claude-code', 'codex']);
   assert.ok(skill().diagnostics.some(d => d.code === 'MANAGED_MOUNT_FAILED'));
   assert.equal(await fs.readFile(path.join(collision, 'SKILL.md'), 'utf8'), 'mine');
+  await assert.rejects(fs.lstat(p.antigravitySkillsManifestPath), { code: 'ENOENT' });
   await fs.rename(collision, path.join(home, 'preserved'));
   snap = await scan();
   assert.deepEqual(links(), ['antigravity', 'claude-code', 'codex']);
+  const manifestAfterMount = JSON.parse(await fs.readFile(p.antigravitySkillsManifestPath, 'utf8'));
+  assert.deepEqual(manifestAfterMount, {
+    entries: [{ path: formatManifestPath(p.managedSkillsDir), include_only: [name] }],
+  });
   await save({ mode: 'selected', agentIds: ['codex'] });
   snap = await scan();
   assert.deepEqual(links(), ['codex']);
   assert.equal(skill().scope, 'exclusive');
+  await assert.rejects(fs.lstat(p.antigravitySkillsManifestPath), { code: 'ENOENT' });
   assert.equal(await fs.readFile(config, 'utf8'), '# user configuration');
   assert.equal(await fs.readFile(path.join(canonical, 'SKILL.md'), 'utf8'), '# Sample');
 });
@@ -98,4 +105,60 @@ test('failed migration restores the source and leaves no partial scope', async t
   assert.equal(await fs.readFile(path.join(src, 'SKILL.md'), 'utf8'), 'original');
   await assert.rejects(fs.lstat(path.join(p.managedSkillsDir, 'review')), { code: 'ENOENT' });
   await assert.rejects(fs.lstat(p.managedScopesFile), { code: 'ENOENT' });
+});
+
+test('Antigravity skills.json sync preserves user config, rolls back on failure, and reports malformed files', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-ag-manifest-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const p = getHomePaths(home);
+  await fs.mkdir(p.antigravitySkillsDir, { recursive: true });
+  await fs.mkdir(path.join(p.claudeSkillsDir, 'alpha'), { recursive: true });
+  await fs.writeFile(path.join(p.claudeSkillsDir, 'alpha', 'SKILL.md'), '# Alpha');
+  await fs.mkdir(path.join(p.claudeSkillsDir, 'beta'), { recursive: true });
+  await fs.writeFile(path.join(p.claudeSkillsDir, 'beta', 'SKILL.md'), '# Beta');
+
+  const initialManifest = `${JSON.stringify({
+    inherits: [{ path: '/team/skills.json' }],
+    exclude: ['ignored-skill'],
+    entries: [{ path: '/custom/skills', exclude: ['draft'] }],
+  }, null, 2)}\n`;
+  await fs.writeFile(p.antigravitySkillsManifestPath, initialManifest, 'utf8');
+
+  const scan = () => runFullScan({
+    homeDir: home,
+    detectors: [antigravityDetector, claudeCodeDetector],
+    skipEnv: true,
+    persistCache: false,
+  });
+  let snap = await scan();
+  const alpha = snap.skills.find(s => s.name === 'alpha')!;
+  await saveManagedScope(p, snap, alpha, { mode: 'selected', agentIds: ['antigravity', 'claude-code'] });
+  const afterAdd = JSON.parse(await fs.readFile(p.antigravitySkillsManifestPath, 'utf8'));
+  assert.deepEqual(afterAdd, {
+    inherits: [{ path: '/team/skills.json' }],
+    exclude: ['ignored-skill'],
+    entries: [
+      { path: '/custom/skills', exclude: ['draft'] },
+      { path: formatManifestPath(p.managedSkillsDir), include_only: ['alpha'] },
+    ],
+  });
+
+  // Failing second mount must roll back skills.json to its previous contents
+  snap = await scan();
+  const beta = snap.skills.find(s => s.name === 'beta')!;
+  const beforeRollback = await fs.readFile(p.antigravitySkillsManifestPath, 'utf8');
+  snap.agentDetails['claude-code'].skillsDir = p.antigravitySkillsDir;
+  await assert.rejects(saveManagedScope(p, snap, beta, { mode: 'global' }));
+  assert.equal(await fs.readFile(p.antigravitySkillsManifestPath, 'utf8'), beforeRollback);
+
+  // Removing Antigravity from alpha drops only the Hub-managed entry
+  snap = await scan();
+  await saveManagedScope(p, snap, snap.skills.find(s => s.name === 'alpha')!, { mode: 'selected', agentIds: ['claude-code'] });
+  assert.equal(await fs.readFile(p.antigravitySkillsManifestPath, 'utf8'), initialManifest);
+
+  // Malformed skills.json surfaces a MANAGED_MOUNT_FAILED warning without clobbering the file
+  await fs.writeFile(p.antigravitySkillsManifestPath, '{ broken json', 'utf8');
+  snap = await scan();
+  assert.ok(snap.diagnostics.some(d => d.code === 'MANAGED_MOUNT_FAILED' && d.skillName === 'skills.json'));
+  assert.equal(await fs.readFile(p.antigravitySkillsManifestPath, 'utf8'), '{ broken json');
 });

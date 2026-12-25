@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp, DEFAULT_PORT } from './index.js';
+import { runFullScan } from './scanners/runFullScan.js';
 
 const HOST = '127.0.0.1';
 
@@ -12,6 +13,7 @@ interface CliArgs {
   port: number;
   open: boolean;
   demo: boolean;
+  sync: boolean;
   help: boolean;
   version: boolean;
 }
@@ -21,6 +23,7 @@ function parseArgs(argv: string[]): CliArgs {
     port: DEFAULT_PORT,
     open: true,
     demo: false,
+    sync: false,
     help: false,
     version: false,
   };
@@ -29,6 +32,8 @@ function parseArgs(argv: string[]): CliArgs {
     const token = argv[i];
     if (token === '--demo') {
       args.demo = true;
+    } else if (token === '--sync' || token === 'sync') {
+      args.sync = true;
     } else if (token === '--no-open') {
       args.open = false;
     } else if (token === '--help' || token === '-h') {
@@ -124,9 +129,22 @@ Usage:
 Options:
   -p, --port <port>   Port to bind on 127.0.0.1 (default: ${DEFAULT_PORT})
   --demo              Run with built-in demo dataset (no local scanning)
+  --sync              Reconcile managed skill links & manifests once and exit
   --no-open           Do not open the browser automatically
   -v, --version       Print version
   -h, --help          Show help`);
+    return;
+  }
+
+  if (args.sync) {
+    const snapshot = await runFullScan({ skipEnv: true });
+    const managedCount = snapshot.skills.filter((s) => s.managedScope).length;
+    console.log(
+      `[agent-env-hub] Synced ${managedCount} managed skill(s) across ${snapshot.agents.length} agent(s) (${snapshot.diagnostics.length} diagnostic(s)).`,
+    );
+    for (const diag of snapshot.diagnostics) {
+      console.log(`  [${diag.severity}] ${diag.code} (${diag.skillName}): ${diag.message}`);
+    }
     return;
   }
 

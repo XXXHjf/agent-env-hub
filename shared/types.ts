@@ -122,7 +122,7 @@ export interface AgentDetection {
   summary: AgentSummary;
 }
 
-export type AttachmentMode = 'junction' | 'symlink' | 'directory' | 'native';
+export type AttachmentMode = 'junction' | 'symlink' | 'directory' | 'native' | 'manifest';
 
 export interface SkillAttachment {
   agentId: AgentId;
@@ -185,6 +185,71 @@ export interface SkillRecord {
   hasSkillMd: boolean;
   fileCount: number;
   diagnostics: DiagnosticIssue[];
+}
+
+export interface SkillConflictCopy {
+  skillId?: string;
+  canonicalPath: string;
+  locationKind: 'managed' | 'shared-pool' | 'agent-private' | 'external';
+  locationLabel: string;
+  isManaged: boolean;
+  fileCount: number;
+  contentHash: string;
+  updatedAt?: string;
+  hasSkillMd: boolean;
+  attachments: Array<{
+    agentId: AgentId;
+    agentName: string;
+    mode: AttachmentMode;
+    linkPath: string;
+  }>;
+}
+
+export interface SkillMountConflict {
+  diagnosticId: string;
+  agentId: AgentId;
+  agentName: string;
+  entryPath: string;
+  entryKind: 'symlink' | 'directory';
+  actualTarget?: string;
+}
+
+export interface SkillConflictDiff {
+  fromPath: string;
+  fromLabel: string;
+  toPath: string;
+  toLabel: string;
+  changedFiles: Array<{ path: string; status: 'added' | 'modified' | 'removed' }>;
+  unifiedDiff: string;
+}
+
+export interface SkillConflictInspectResult {
+  skillName: string;
+  hasManagedCopy: boolean;
+  managedPath?: string;
+  recommendedKeepPath: string;
+  selectedKeepPath: string;
+  copies: SkillConflictCopy[];
+  mountConflicts: SkillMountConflict[];
+  diffs: SkillConflictDiff[];
+  backupDirPreview: string;
+}
+
+export interface SkillConflictResolveResult {
+  skillName: string;
+  keptPath: string;
+  removedPaths: string[];
+  relinkedPaths: string[];
+  backupPaths: string[];
+}
+
+export interface ManagedSyncCandidate {
+  skillName: string;
+  managedPath: string;
+  externalPath: string;
+  hasContentDiff: boolean;
+  managedUpdatedAt?: string;
+  externalUpdatedAt?: string;
 }
 
 export interface AgentSkillEntry {

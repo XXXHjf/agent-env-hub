@@ -84,6 +84,7 @@ export function AgentDetailPanel({
     if (mode === 'symlink') return t(lang, 'modeSymlink');
     if (mode === 'directory') return t(lang, 'modeDirectory');
     if (mode === 'native') return `${t(lang, 'modeNative')} (~/.agents/skills)`;
+    if (mode === 'manifest') return t(lang, 'modeManifest');
     return mode;
   };
 
@@ -199,7 +200,7 @@ export function AgentDetailPanel({
                                 className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] ${
                                   entry.broken
                                     ? 'bg-[var(--danger-soft)] text-[var(--danger)]'
-                                    : entry.mode === 'native'
+                                    : entry.mode === 'native' || entry.mode === 'manifest'
                                       ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
                                       : entry.mode === 'directory'
                                         ? 'bg-[var(--surface)] border border-[var(--border)] text-[var(--ink-secondary)]'

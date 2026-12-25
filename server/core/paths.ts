@@ -18,6 +18,7 @@ export interface HomePaths {
   backupsDir: string;
   antigravityConfigDir: string;
   antigravitySkillsDir: string;
+  antigravitySkillsManifestPath: string;
   claudeDir: string;
   claudeSkillsDir: string;
   claudeJsonPath: string;
@@ -47,6 +48,7 @@ export function getHomePaths(homeDir = os.homedir()): HomePaths {
     backupsDir: path.join(hubDataDir, 'backups'),
     antigravityConfigDir: path.join(resolvedHome, '.gemini', 'config'),
     antigravitySkillsDir: path.join(resolvedHome, '.gemini', 'config', 'skills'),
+    antigravitySkillsManifestPath: path.join(resolvedHome, '.gemini', 'config', 'skills.json'),
     claudeDir: path.join(resolvedHome, '.claude'),
     claudeSkillsDir: path.join(resolvedHome, '.claude', 'skills'),
     claudeJsonPath: path.join(resolvedHome, '.claude.json'),

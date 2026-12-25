@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { createTwoFilesPatch } from 'diff';
 import type { SparseDiffResult, SparseSourceConfig } from '../../shared/types.js';
 import { backupDirectory } from '../core/backup.js';
@@ -19,51 +20,149 @@ import {
 const MAX_DIFF_TEXT_BYTES = 64 * 1024;
 const SPARSE_CACHE_TTL_MS = 60_000;
 
+/** Strip ANSI/OSC terminal escapes, collapse `\r` overwrites, and trim trailing whitespace. */
+export function sanitizeCliLine(raw: string): string {
+  const segments = raw.split('\r');
+  for (let i = segments.length - 1; i >= 0; i--) {
+    const cleaned = segments[i]
+      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+      .replace(/\x1b[@-Z\\-_]/g, '')
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+      .trimEnd();
+    if (cleaned.trim()) return cleaned;
+  }
+  return '';
+}
+
+/** Line-buffered UTF-8 splitter that emits sanitized non-empty lines per stream. */
+export function createCliLineSplitter(onLine: (line: string) => void) {
+  const decoder = new StringDecoder('utf8');
+  let pending = '';
+
+  const emitCompleteLines = (text: string) => {
+    const parts = text.split('\n');
+    pending = parts.pop() ?? '';
+    for (const part of parts) {
+      const clean = sanitizeCliLine(part);
+      if (clean) onLine(clean);
+    }
+  };
+
+  return {
+    push(chunk: Buffer | string) {
+      const text = typeof chunk === 'string' ? chunk : decoder.write(chunk);
+      if (!text) return;
+      emitCompleteLines(pending + text);
+    },
+    flush() {
+      const tail = pending + decoder.end();
+      pending = '';
+      if (!tail) return;
+      for (const part of tail.split('\n')) {
+        const clean = sanitizeCliLine(part);
+        if (clean) onLine(clean);
+      }
+    },
+  };
+}
+
 export function runSkillsCliUpdate(
   proxyEnv: NodeJS.ProcessEnv,
   onLine: (line: string) => void,
+  options?: { signal?: AbortSignal },
 ): Promise<number> {
-  return runSkillsCli(['update', '-g'], proxyEnv, onLine);
+  return runSkillsCli(['update', '-g'], proxyEnv, onLine, options);
 }
 
 export function runSkillsCli(
   args: string[],
   proxyEnv: NodeJS.ProcessEnv,
   onLine: (line: string) => void,
+  options?: { signal?: AbortSignal },
 ): Promise<number> {
+  const npxArgs = ['-y', 'skills', ...args];
+  // Windows runs the npm shim via cmd. Only allow fixed CLI flags and validated GitHub identifiers.
+  if (npxArgs.some((arg) => !/^[a-z0-9_./*-]+$/i.test(arg))) {
+    throw new Error('Invalid Skills CLI argument');
+  }
+
+  if (options?.signal?.aborted) {
+    return Promise.resolve(1);
+  }
+
+  const cliEnv: NodeJS.ProcessEnv = {
+    ...proxyEnv,
+    NO_COLOR: '1',
+    TERM: 'dumb',
+  };
+  delete cliEnv.FORCE_COLOR;
+  delete cliEnv.CLICOLOR_FORCE;
+
   return new Promise((resolve) => {
-    const npxArgs = ['-y', 'skills', ...args];
-    // Windows runs the npm shim via cmd. Only allow fixed CLI flags and validated GitHub identifiers.
-    if (npxArgs.some((arg) => !/^[a-z0-9_./*-]+$/i.test(arg))) {
-      throw new Error('Invalid Skills CLI argument');
-    }
     const child =
       process.platform === 'win32'
         ? spawn('cmd.exe', ['/d', '/c', 'npx.cmd', ...npxArgs], {
-            env: proxyEnv,
+            env: cliEnv,
             windowsHide: true,
             stdio: ['ignore', 'pipe', 'pipe'],
           })
         : spawn('npx', npxArgs, {
-            env: proxyEnv,
+            env: cliEnv,
             stdio: ['ignore', 'pipe', 'pipe'],
           });
 
-    const handleChunk = (chunk: Buffer) => {
-      const text = chunk.toString('utf8');
-      for (const line of text.split(/\r?\n/)) {
-        if (line.trim()) onLine(line);
+    const stdoutSplitter = createCliLineSplitter(onLine);
+    const stderrSplitter = createCliLineSplitter(onLine);
+    let settled = false;
+    let aborted = false;
+
+    const cleanupSignal = () => {
+      options?.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const settle = (code: number) => {
+      if (settled) return;
+      settled = true;
+      cleanupSignal();
+      resolve(code);
+    };
+
+    const onAbort = () => {
+      if (aborted || settled) return;
+      aborted = true;
+      if (process.platform === 'win32') {
+        if (child.pid) {
+          const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+          killer.on('error', () => {});
+        }
+        try {
+          child.kill();
+        } catch {}
+      } else {
+        try {
+          child.kill('SIGTERM');
+        } catch {}
       }
     };
 
-    child.stdout.on('data', handleChunk);
-    child.stderr.on('data', handleChunk);
+    options?.signal?.addEventListener('abort', onAbort, { once: true });
+
+    child.stdout.on('data', (chunk: Buffer) => stdoutSplitter.push(chunk));
+    child.stderr.on('data', (chunk: Buffer) => stderrSplitter.push(chunk));
     child.on('error', (err) => {
-      onLine(`[error] ${err.message}`);
-      resolve(1);
+      if (!aborted) onLine(`[error] ${err.message}`);
+      settle(1);
     });
     child.on('close', (code) => {
-      resolve(code ?? 1);
+      if (!aborted) {
+        stdoutSplitter.flush();
+        stderrSplitter.flush();
+      }
+      settle(aborted ? 1 : (code ?? 1));
     });
   });
 }

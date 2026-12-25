@@ -3,9 +3,12 @@ import type {
   AppSettings,
   BackupRecord,
   CustomToolConfig,
+  ManagedSyncCandidate,
   MutationPreview,
   ManagedScope,
   RemoteCheckResult,
+  SkillConflictInspectResult,
+  SkillConflictResolveResult,
   SkillDocResponse,
   SkillInstallRequest,
   SnapshotData,
@@ -171,6 +174,105 @@ export async function revealPath(kind: 'skill' | 'agent' | 'backup', id: string)
   return res.json();
 }
 
+type NdjsonStreamResult = {
+  code: number;
+  error?: string;
+  snapshot?: SnapshotData;
+  syncCandidates?: ManagedSyncCandidate[];
+};
+
+async function readNdjsonStream(
+  res: Response,
+  onLine: (line: string) => void,
+  unavailableMessage: string,
+  endedEarlyMessage: string,
+): Promise<NdjsonStreamResult> {
+  if (!res.body) throw new Error(unavailableMessage);
+
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = '';
+  let result: NdjsonStreamResult | undefined;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        if (pending.trim()) {
+          const event = JSON.parse(pending) as {
+            line?: string;
+            code?: number;
+            error?: string;
+            snapshot?: SnapshotData;
+            syncCandidates?: ManagedSyncCandidate[];
+          };
+          if (typeof event.code === 'number') result = { ...event, code: event.code };
+          else if (typeof event.line === 'string') onLine(event.line);
+        }
+        if (result) return result;
+        throw new Error(endedEarlyMessage);
+      }
+      const lines = (pending + value).split('\n');
+      pending = lines.pop() ?? '';
+      for (const line of lines) {
+        if (!line) continue;
+        const event = JSON.parse(line) as {
+          line?: string;
+          code?: number;
+          error?: string;
+          snapshot?: SnapshotData;
+          syncCandidates?: ManagedSyncCandidate[];
+        };
+        if (typeof event.code === 'number') result = { ...event, code: event.code };
+        else if (typeof event.line === 'string') onLine(event.line);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export async function runGlobalSkillUpdate(
+  onLine: (line: string) => void,
+  signal?: AbortSignal,
+): Promise<NdjsonStreamResult> {
+  const res = await fetch('/api/actions/skills-update/stream', {
+    method: 'POST',
+    signal,
+  });
+  if (!res.ok) throw await parseError(res, 'Failed to update global skills');
+  return readNdjsonStream(
+    res,
+    onLine,
+    'Update log stream is unavailable',
+    'Update log ended before receiving the result',
+  );
+}
+
+export async function inspectSkillConflict(
+  skillName: string,
+  keepPath?: string,
+): Promise<SkillConflictInspectResult> {
+  const res = await fetch('/api/actions/conflicts/inspect', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(keepPath ? { skillName, keepPath } : { skillName }),
+  });
+  if (!res.ok) throw await parseError(res, 'Failed to inspect skill conflict');
+  return res.json() as Promise<SkillConflictInspectResult>;
+}
+
+export async function resolveSkillConflict(
+  skillName: string,
+  keepPath: string,
+): Promise<{ ok: boolean; result: SkillConflictResolveResult; snapshot: SnapshotData }> {
+  const res = await fetch('/api/actions/conflicts/resolve', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ skillName, keepPath }),
+  });
+  if (!res.ok) throw await parseError(res, 'Failed to resolve skill conflict');
+  return res.json() as Promise<{ ok: boolean; result: SkillConflictResolveResult; snapshot: SnapshotData }>;
+}
+
 export async function installSkill(
   request: SkillInstallRequest,
   onLine: (line: string) => void,
@@ -181,26 +283,12 @@ export async function installSkill(
     body: JSON.stringify(request),
   });
   if (!res.ok) throw await parseError(res, 'Failed to install skill');
-  if (!res.body) throw new Error('Installation log is unavailable');
-
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = '';
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) throw new Error('Installation log ended before receiving the result');
-      const lines = (pending + value).split('\n');
-      pending = lines.pop() ?? '';
-      for (const line of lines) {
-        if (!line) continue;
-        const event = JSON.parse(line) as { line?: string; code?: number; error?: string; snapshot?: SnapshotData };
-        if (typeof event.code === 'number') return { ...event, code: event.code };
-        if (typeof event.line === 'string') onLine(event.line);
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
+  return readNdjsonStream(
+    res,
+    onLine,
+    'Installation log is unavailable',
+    'Installation log ended before receiving the result',
+  );
 }
 
 export async function applySparseUpdate(skillName: string): Promise<{ snapshot?: SnapshotData }> {

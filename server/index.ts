@@ -5,11 +5,12 @@ import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
-import { stream, streamSSE } from 'hono/streaming';
+import { stream } from 'hono/streaming';
 import type {
   AppLanguage,
   AppSettings,
   CustomToolConfig,
+  SkillConflictResolveResult,
   SkillDocResponse,
   SnapshotData,
   SparseSourcesMap,
@@ -27,9 +28,12 @@ import {
   writeSparseSources,
 } from './core/settings.js';
 import {
+  applyDemoSkillUpdate,
+  buildDemoConflictInspect,
   buildDemoRemoteCheck,
   buildDemoSnapshot,
   buildDemoSparseDiff,
+  buildDemoSyncCandidates,
   DEMO_BACKUPS,
   DEMO_SPARSE_SOURCES,
   getDemoSkillDoc,
@@ -55,6 +59,9 @@ import {
   runSkillsCliUpdate,
 } from './updaters/skillActions.js';
 import { saveManagedScope, withSkillLock } from './updaters/managedSkills.js';
+import {
+  findManagedExternalSyncCandidates, inspectSkillConflict, isSkillConflictName, resolveSkillConflict, SkillConflictError,
+} from './updaters/skillConflicts.js';
 import { installSkill, parseInstallRequest } from './updaters/skillInstall.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -96,9 +103,12 @@ export function createApp(options: CreateAppOptions = {}) {
   const app = new Hono();
 
   let memorySnapshot: SnapshotData | null = demoMode ? buildDemoSnapshot() : null;
+  let demoPostUpdateConflict = false;
+  let demoResolvedKeepPath: string | undefined;
   let scanInFlight: Promise<SnapshotData> | null = null;
   const activeTools = new Set<string>();
   let installingSkill = false;
+  let updatingSkills = false;
   let demoSettings: AppSettings = {
     language: 'zh',
     theme: 'system',
@@ -112,6 +122,7 @@ export function createApp(options: CreateAppOptions = {}) {
   async function triggerScan(): Promise<SnapshotData> {
     if (demoMode) {
       memorySnapshot = buildDemoSnapshot();
+      applyDemoSkillUpdate(memorySnapshot, demoPostUpdateConflict, demoResolvedKeepPath);
       return memorySnapshot;
     }
     if (!scanInFlight) {
@@ -438,38 +449,128 @@ export function createApp(options: CreateAppOptions = {}) {
     return c.json(result);
   });
 
-  // Live SSE stream for `npx skills update -g`
-  app.get('/api/actions/skills-update/stream', async (c) => {
-    return streamSSE(c, async (stream) => {
-      if (demoMode) {
-        await stream.writeSSE({ event: 'log', data: '[demo] Checking global skills via npx skills update -g...' });
-        await stream.sleep(250);
-        await stream.writeSSE({ event: 'log', data: '[demo] Updated modern-web-guidance (64a6d70 -> 9c881f2)' });
-        await stream.sleep(250);
-        await stream.writeSSE({ event: 'done', data: JSON.stringify({ code: 0 }) });
-        return;
+  // Live NDJSON stream for `npx skills update -g`
+  app.post('/api/actions/skills-update/stream', async (c) => {
+    if (updatingSkills) return c.json({ error: 'An update is already running' }, 409);
+    updatingSkills = true;
+    c.header('Content-Type', 'application/x-ndjson; charset=utf-8');
+    c.header('Cache-Control', 'no-store');
+    return stream(c, async (output) => {
+      const abortController = new AbortController();
+      output.onAbort(() => abortController.abort());
+
+      let writeChain = Promise.resolve();
+      const send = (payload: object) => {
+        writeChain = writeChain.then(async () => {
+          if (output.aborted || abortController.signal.aborted) return;
+          await output.writeln(JSON.stringify(payload));
+        });
+        return writeChain;
+      };
+      const log = (line: string) => {
+        void send({ line });
+      };
+
+      try {
+        if (demoMode) {
+          await send({ line: '[demo] Checking global skills via npx skills update -g...' });
+          await output.sleep(250);
+          if (abortController.signal.aborted) return;
+          await send({ line: '[demo] Updated modern-web-guidance (64a6d70 -> 9c881f2)' });
+          await output.sleep(250);
+          if (abortController.signal.aborted) return;
+          demoPostUpdateConflict = true;
+          demoResolvedKeepPath = undefined;
+          const snapshot = await triggerScan();
+          await send({ code: 0, snapshot, syncCandidates: buildDemoSyncCandidates() });
+          return;
+        }
+
+        const settings = await readSettings(paths.settingsFile);
+        const effectiveProxy = await resolveEffectiveProxy(settings);
+        const proxyEnv = buildProxyEnv(effectiveProxy, settings.proxyMode);
+
+        await send({
+          line: effectiveProxy
+            ? `Using proxy: ${effectiveProxy}`
+            : 'Direct network mode (no HTTP proxy)',
+        });
+
+        const code = await runSkillsCliUpdate(proxyEnv, log, { signal: abortController.signal });
+        if (abortController.signal.aborted) return;
+
+        if (scanInFlight) await scanInFlight.catch(() => {});
+        const snapshot = await triggerScan().catch((err: unknown) => {
+          log('Could not refresh the snapshot: ' + String(err));
+          return undefined;
+        });
+        const syncCandidates = snapshot ? await findManagedExternalSyncCandidates(snapshot, paths.homeDir).catch(() => []) : [];
+        await send({ code, snapshot, syncCandidates });
+      } catch (err) {
+        if (!abortController.signal.aborted) {
+          const error = err instanceof Error ? err.message : 'Update failed';
+          await send({ code: 1, error, syncCandidates: [] });
+        }
+      } finally {
+        updatingSkills = false;
       }
-
-      const settings = await readSettings(paths.settingsFile);
-      const effectiveProxy = await resolveEffectiveProxy(settings);
-      const proxyEnv = buildProxyEnv(effectiveProxy, settings.proxyMode);
-
-      await stream.writeSSE({
-        event: 'log',
-        data: effectiveProxy
-          ? `Using proxy: ${effectiveProxy}`
-          : 'Direct network mode (no HTTP proxy)',
-      });
-
-      const code = await runSkillsCliUpdate(proxyEnv, (line) => {
-        void stream.writeSSE({ event: 'log', data: line });
-      });
-
-      if (code === 0) {
-        await triggerScan().catch(() => {});
-      }
-      await stream.writeSSE({ event: 'done', data: JSON.stringify({ code }) });
     });
+  });
+
+  app.post('/api/actions/conflicts/inspect', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const { skillName, keepPath } = body ?? {};
+    if (typeof skillName !== 'string' || !isSkillConflictName(skillName)) {
+      return c.json({ error: '技能名称必须是有效的单段目录名。' }, 400);
+    }
+    if (keepPath !== undefined && (typeof keepPath !== 'string' || !keepPath.trim())) {
+      return c.json({ error: '请输入有效的保留路径。' }, 400);
+    }
+    try {
+      if (demoMode) {
+        if (!demoPostUpdateConflict) return c.json({ error: '未找到可修复的同名技能冲突。' }, 404);
+        return c.json(buildDemoConflictInspect(skillName, keepPath));
+      }
+      const { data } = await ensureSnapshot();
+      return c.json(await inspectSkillConflict(skillName, data, { keepPath, homeDir: paths.homeDir }));
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof SkillConflictError ? err.status : 500);
+    }
+  });
+
+  app.post('/api/actions/conflicts/resolve', async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const { skillName, keepPath } = body ?? {};
+    if (typeof skillName !== 'string' || !isSkillConflictName(skillName)) {
+      return c.json({ error: '技能名称必须是有效的单段目录名。' }, 400);
+    }
+    if (typeof keepPath !== 'string' || !keepPath.trim()) {
+      return c.json({ error: '请输入有效的保留路径。' }, 400);
+    }
+    try {
+      let result: SkillConflictResolveResult;
+      if (demoMode) {
+        if (!demoPostUpdateConflict) return c.json({ error: '未找到可修复的同名技能冲突。' }, 404);
+        const inspected = buildDemoConflictInspect(skillName, keepPath);
+        const keptPath = inspected.managedPath!;
+        const removedPaths = inspected.copies.filter(copy => !copy.isManaged).map(copy => copy.canonicalPath);
+        const backupSources = inspected.selectedKeepPath === keptPath ? removedPaths : [keptPath, ...removedPaths];
+        result = {
+          skillName, keptPath, removedPaths, relinkedPaths: inspected.mountConflicts.map(mount => mount.entryPath),
+          backupPaths: backupSources.map((_, index) => inspected.backupDirPreview + '/demo-resolve-' + (index + 1)),
+        };
+        demoResolvedKeepPath = inspected.selectedKeepPath;
+        demoPostUpdateConflict = false;
+      } else {
+        const { data } = await ensureSnapshot();
+        result = await resolveSkillConflict(skillName, keepPath, data, paths.homeDir);
+        if (scanInFlight) await scanInFlight.catch(() => {});
+      }
+      const snapshot = await triggerScan();
+      return c.json({ ok: true, result, snapshot });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : String(err) }, err instanceof SkillConflictError ? err.status : 500);
+    }
   });
 
   app.post('/api/actions/skills-install/stream', async (c) => {

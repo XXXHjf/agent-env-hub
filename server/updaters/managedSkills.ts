@@ -6,6 +6,7 @@ import { backupDirectory } from '../core/backup.js';
 import { normalizePathKey as key, type HomePaths } from '../core/paths.js';
 import type { DetectedAgentRaw } from '../scanners/agents/detectors.js';
 import { inspectSkillEntry } from '../scanners/skills/junctionResolver.js';
+import { restoreAntigravityManifest, syncAntigravityManagedManifest } from './antigravityManifest.js';
 
 type Agent = Pick<DetectedAgentRaw, 'id' | 'skillsDir' | 'supportsSkillMountToggle'>;
 export type ScopeMap = Map<string, ManagedScope>;
@@ -30,16 +31,16 @@ export async function readScopes(paths: HomePaths): Promise<ScopeMap> {
   }
 }
 
-async function statEntry(file: string) {
+export async function statEntry(file: string) {
   try { return await fs.lstat(file); }
   catch (err) { if (missing(err)) return null; throw err; }
 }
 
-function wanted(scope: ManagedScope, id: string) {
+export function wanted(scope: ManagedScope, id: string) {
   return scope.mode === 'global' || scope.agentIds.includes(id);
 }
 
-function makeLink(source: string, entry: string) {
+export function makeLink(source: string, entry: string) {
   return fs.symlink(source, entry, process.platform === 'win32' ? 'junction' : 'dir');
 }
 
@@ -53,11 +54,34 @@ export function parseScope(value: unknown, agents: Agent[]): ManagedScope {
   return { mode: 'selected', agentIds: [...new Set(scope.agentIds)] };
 }
 
-async function pointsTo(entry: string, source: string) {
+export async function pointsTo(entry: string, source: string) {
   const stat = await statEntry(entry);
   if (!stat?.isSymbolicLink()) return false;
-  try { return key(await fs.realpath(entry)) === key(source); }
+  try {
+    const resolvedSource = await fs.realpath(source).catch(() => source);
+    return key(await fs.realpath(entry)) === key(resolvedSource);
+  }
   catch (err) { if (missing(err)) return false; throw err; }
+}
+
+async function collectAntigravityManagedSkills(paths: HomePaths, scopes: ScopeMap): Promise<string[]> {
+  const active: string[] = [];
+  for (const [name, scope] of scopes) {
+    if (!name || path.basename(name) !== name || name.startsWith('.')) continue;
+    if (!wanted(scope, 'antigravity')) continue;
+    const target = path.join(paths.managedSkillsDir, name);
+    if (!(await statEntry(target))?.isDirectory()) continue;
+    const entry = path.join(paths.antigravitySkillsDir, name);
+    if (await pointsTo(entry, target)) {
+      active.push(name);
+    }
+  }
+  return active.sort((a, b) => a.localeCompare(b));
+}
+
+export async function syncAntigravityManagedSkills(paths: HomePaths, scopes: ScopeMap): Promise<void> {
+  const active = await collectAntigravityManagedSkills(paths, scopes);
+  await syncAntigravityManagedManifest(paths, active);
 }
 
 export async function saveManagedScope(paths: HomePaths, snapshot: SnapshotData, skill: Pick<SkillRecord, 'id' | 'name' | 'canonicalPath' | 'scope' | 'attachments'>, value: unknown) {
@@ -80,7 +104,7 @@ export async function saveManagedScope(paths: HomePaths, snapshot: SnapshotData,
   }
   const scopes = await readScopes(paths);
   // Aliased entries need their original names preserved. Ask the user to resolve them explicitly.
-  if (skill.attachments.some(a => a.mode !== 'native' && key(a.linkPath) !==
+  if (skill.attachments.some(a => a.mode !== 'native' && a.mode !== 'manifest' && key(a.linkPath) !==
       key(path.join(snapshot.agentDetails[a.agentId].skillsDir, name)))) throw new Error('Resolve renamed skill links first.');
   const remove: string[] = [];
   const legacy = path.join(paths.sharedSkillsDir, name);
@@ -124,6 +148,13 @@ export async function saveManagedScope(paths: HomePaths, snapshot: SnapshotData,
       undo.push(() => fs.unlink(entry));
     }
     scopes.set(name, scope);
+    if (agents.some(a => a.id === 'antigravity')) {
+      const active = await collectAntigravityManagedSkills(paths, scopes);
+      const manifestSync = await syncAntigravityManagedManifest(paths, active);
+      if (manifestSync.changed) {
+        undo.push(() => restoreAntigravityManifest(paths, manifestSync.previousRaw));
+      }
+    }
     await fs.writeFile(temporary, JSON.stringify(Object.fromEntries(scopes), null, 2), 'utf8');
     await fs.rename(temporary, paths.managedScopesFile);
   } catch (error) {
@@ -151,26 +182,75 @@ export async function reconcileManagedSkills(paths: HomePaths, agents: DetectedA
         if (!wanted(scope, agent.id)) {
           if (await pointsTo(entry, target)) {
             await fs.unlink(entry);
-            agent.skillEntries = agent.skillEntries.filter(e => key(e.entryPath) !== key(entry));
+          }
+          const targetKey = key(await fs.realpath(target).catch(() => target));
+          agent.skillEntries = agent.skillEntries.filter(
+            e => key(e.entryPath) !== key(entry)
+              && !(agent.id === 'antigravity' && e.mode === 'manifest' && e.canonicalKey === targetKey),
+          );
+          continue;
+        }
+        const stat = await statEntry(entry);
+        if (stat && !(stat.isSymbolicLink() && await pointsTo(entry, target))) {
+          const diagnosticParams = { agentId: agent.id, agentName: agent.name, entryPath: entry };
+          const issue: Omit<DiagnosticIssue, 'message'> = {
+            id: 'managed:' + agent.id + ':' + name, code: 'MANAGED_MOUNT_FAILED',
+            severity: 'warning', skillName: name, paths: [entry, target],
+          };
+          if (stat.isSymbolicLink()) {
+            const actualTarget = await fs.realpath(entry).catch(() => fs.readlink(entry).catch(() => ''));
+            issues.push({
+              ...issue,
+              message: `${agent.name} 中的技能链接指向了其他位置（${actualTarget || entry}），未指向 Hub 托管目录`,
+              diagnosticParams: { ...diagnosticParams, reason: 'existing-link', actualTarget },
+            });
+          } else {
+            issues.push({
+              ...issue,
+              message: `${agent.name} 中已存在同名独立目录（${entry}），阻止了 Hub 挂载`,
+              diagnosticParams: { ...diagnosticParams, reason: 'existing-directory' },
+            });
           }
           continue;
         }
-        if (await statEntry(entry)) {
-          if (!await pointsTo(entry, target)) throw new Error('Existing skill entry: ' + entry);
-        } else {
+        if (!stat) {
           await fs.mkdir(agent.skillsDir, { recursive: true });
           await makeLink(target, entry);
         }
         const inspected = await inspectSkillEntry(entry, name);
         if (inspected) {
           agent.skillsDirExists = true;
-          agent.skillEntries = agent.skillEntries.filter(e => key(e.entryPath) !== key(entry));
+          agent.skillEntries = agent.skillEntries.filter(
+            e => key(e.entryPath) !== key(entry) && e.canonicalKey !== inspected.canonicalKey,
+          );
           agent.skillEntries.push(inspected);
         }
       } catch (err) {
         issues.push({ id: 'managed:' + agent.id + ':' + name, code: 'MANAGED_MOUNT_FAILED',
-          severity: 'warning', skillName: name, message: String(err), paths: [entry, target] });
+          severity: 'warning', skillName: name, message: `无法在 ${agent.name} 中挂载 Hub 托管技能（${entry}）：${String(err)}`,
+          diagnosticParams: { reason: 'mount-error', agentId: agent.id, agentName: agent.name, entryPath: entry, detail: String(err) },
+          paths: [entry, target] });
       }
+    }
+  }
+  const antigravity = agents.find(a => a.id === 'antigravity' && a.installed && a.supportsSkillMountToggle);
+  if (antigravity) {
+    try {
+      await syncAntigravityManagedSkills(paths, scopes);
+      if (await statEntry(paths.antigravitySkillsManifestPath)
+          && !antigravity.configFilesRead.some(f => key(f) === key(paths.antigravitySkillsManifestPath))) {
+        antigravity.configFilesRead.push(paths.antigravitySkillsManifestPath);
+      }
+    } catch (err) {
+      issues.push({
+        id: 'managed:antigravity:skills.json',
+        code: 'MANAGED_MOUNT_FAILED',
+        severity: 'warning',
+        skillName: 'skills.json',
+        message: '无法同步 Antigravity 的 skills.json 清单：' + String(err),
+        diagnosticParams: { reason: 'antigravity-manifest', detail: String(err) },
+        paths: [paths.antigravitySkillsManifestPath, paths.managedSkillsDir],
+      });
     }
   }
   return issues;

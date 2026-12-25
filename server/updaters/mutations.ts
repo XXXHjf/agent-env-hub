@@ -402,7 +402,7 @@ export function generateExportReport(
     const src = s.lock?.sourceType === 'github' ? s.lock.source : s.lock?.sourceType ?? 'local';
     const ags = s.attachments
       .filter((a) => !a.broken)
-      .map((a) => (a.mode === 'native' ? `${a.agentName} (native)` : a.agentName))
+      .map((a) => (a.mode === 'native' ? `${a.agentName} (native)` : a.mode === 'manifest' ? `${a.agentName} (skills.json)` : a.agentName))
       .join(', ');
     lines.push(`| ${s.name} | ${s.scope} | ${src} | ${ags || '—'} |`);
   }

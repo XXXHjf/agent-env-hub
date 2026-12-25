@@ -29,6 +29,7 @@ npm start
 ```text
 -p, --port <port>   指定监听端口，默认 3847（仅绑定 127.0.0.1）
 --demo              使用内置演示数据启动
+--sync              执行一次托管技能与清单同步对账后退出
 --no-open           启动后不自动打开浏览器
 -v, --version       查看版本号
 -h, --help          查看帮助
@@ -40,14 +41,14 @@ npm start
 
 在总览打开 Skill，勾选适用的 Agent，点击**迁入管理**。Hub 会先备份原目录，再将完整目录移到 `~/.agent-env-hub/skills/<名称>/`，为选中的 Agent 建立目录链接。如果原目录位于 `~/.agents/skills/`，迁移后该位置的旧入口也会移走。其他 Skill 保留原位。
 
-再次打开 Skill，勾选或取消 Agent，点击**保存适用范围**即可。**全选**会保存为全局，以后完整扫描发现新的受支持 Agent 时会自动补上链接。指定几个 Agent 时，名单保持固定。取消已托管 Skill 的全部勾选，可仅保留 Hub 中的本体。Codex 也通过显式链接使用托管的 Skill，已有的禁用规则会在详情中提示。遇到同名目录时，Hub 保留已有内容并提示冲突。
+再次打开 Skill，勾选或取消 Agent，点击**保存适用范围**即可。**全选**会保存为全局，以后完整扫描发现新的受支持 Agent 时会自动补上链接。指定几个 Agent 时，名单保持固定。取消已托管 Skill 的全部勾选，可仅保留 Hub 中的本体。Codex 也通过显式链接使用托管的 Skill，已有的禁用规则会在详情中提示。针对 Antigravity，Hub 还会同步维护 `~/.gemini/config/skills.json` 中指向 `~/.agent-env-hub/skills/` 的 `include_only` 清单条目（保留用户的其余 `entries`、`inherits` 与 `exclude`），使 Windows 下 Antigravity 无需复制文件即可自动发现托管技能。遇到同名目录时，Hub 保留已有内容并提示冲突。
 
 从仓库导入子目录会直接存入 Hub。通过 Skills CLI 从 GitHub 安装时沿用 CLI 的目录布局，安装后可按需迁入。系统内置 Skill 和指向外部目录的链接不参与迁移。
 
 ## 核心特性
 
 - **基于真实路径聚合的共享技能管理与诊断**
-  - 扫描 `~/.agent-env-hub/skills/`、`~/.agents/skills/`、已检测 Agent 的技能目录及 `.skill-lock.json`，通过 `realpath` 解析 Windows Junction 与 Symlink 挂载关系。
+  - 扫描 `~/.agent-env-hub/skills/`、`~/.agents/skills/`、`~/.gemini/config/skills.json`、已检测 Agent 的技能目录及 `.skill-lock.json`，通过 `realpath` 解析 Windows Junction 与 Symlink 挂载关系。
   - 支持读取 Codex `~/.codex/config.toml` 中的 `[[skills.config]]`（`enabled = false`），准确还原对共享技能的屏蔽状态。
   - 自动诊断失效断链（`BROKEN_LINK`）、跨端互指（`CROSS_AGENT_LINK`）、同名未共享目录（`DUPLICATE_NAME`）与内容哈希漂移（`DIVERGENT_COPY`）。失效链接可清理，跨端链接可在技能详情中迁入管理。
   - 点击卡片即可侧滑预览 `SKILL.md` 渲染效果或 Markdown 原文，并支持按 Agent 开关挂载。

@@ -29,6 +29,7 @@ For demo data run `npm start -- --demo`.
 ```text
 -p, --port <port>   Port to bind on 127.0.0.1 (default: 3847)
 --demo              Run with built-in demo dataset
+--sync              Reconcile managed skill links & manifests once and exit
 --no-open           Do not open the browser automatically
 -v, --version       Print version
 -h, --help          Show help
@@ -40,14 +41,14 @@ For demo data run `npm start -- --demo`.
 
 Open a skill in the overview, select its agents, then choose **Migrate to Hub**. Hub backs up the original directory, moves it to `~/.agent-env-hub/skills/<name>/`, and creates directory links for the selected agents. Migrating from the native shared pool (`~/.agents/skills/`) also removes the original entry there. Other skills stay in place.
 
-Reopen the skill and choose **Save scope** to change its agents. **Select all** saves a global policy. A full rescan adds links for newly detected supported agents. A selected list stays fixed. Codex receives an explicit link like other agents. Clear all selections on a managed skill to keep only its Hub copy. Existing Codex disable rules are reported and left intact. If another skill occupies a destination, Hub preserves it and reports the conflict.
+Reopen the skill and choose **Save scope** to change its agents. **Select all** saves a global policy. A full rescan adds links for newly detected supported agents. A selected list stays fixed. Codex receives an explicit link like other agents. For Antigravity, Hub also syncs an `include_only` entry for `~/.agent-env-hub/skills/` in `~/.gemini/config/skills.json` (preserving any user `entries`, `inherits`, and `exclude`) so Antigravity discovers managed skills on Windows without duplicating files. Clear all selections on a managed skill to keep only its Hub copy. Existing Codex disable rules are reported and left intact. If another skill occupies a destination, Hub preserves it and reports the conflict.
 
 Repository subdirectory imports use Hub storage directly. GitHub installs through the Skills CLI retain the CLI’s layout until you explicitly migrate a skill. Built-in system skills and external link targets are outside the migration workflow.
 
 ## Key Features
 
 - **Realpath-Based Shared Skills & Junction/Symlink Diagnostics**
-  - Scans `~/.agent-env-hub/skills/`, `~/.agents/skills/`, detected agent skill directories, and `.skill-lock.json`, resolving Windows Junctions and POSIX symlinks by canonical `realpath`.
+  - Scans `~/.agent-env-hub/skills/`, `~/.agents/skills/`, `~/.gemini/config/skills.json`, detected agent skill directories, and `.skill-lock.json`, resolving Windows Junctions and POSIX symlinks by canonical `realpath`.
   - Respects Codex `[[skills.config]]` (`enabled = false`) overrides in `~/.codex/config.toml` alongside native shared-pool loading.
   - Flags broken symlinks (`BROKEN_LINK`), cross-agent direct links (`CROSS_AGENT_LINK`), duplicate unlinked copies (`DUPLICATE_NAME`), and content hash drift (`DIVERGENT_COPY`). Broken links can be removed and cross-agent links can be migrated from the skill drawer.
   - Built-in slide-over `SKILL.md` previewer (rendered Markdown + raw source).

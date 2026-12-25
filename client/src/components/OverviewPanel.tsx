@@ -37,6 +37,7 @@ interface OverviewPanelProps {
   onSelectSkill: (skill: SkillRecord) => void;
   onJumpToAgent: (agentId: AgentId) => void;
   onFixDiagnostic: (issue: DiagnosticIssue) => void;
+  onOpenConflict: (skillName: string) => void;
   onDismissDiagnostics: (ids: string[], versions?: Record<string, string>) => void;
   onOpenLiveUpdate: () => void;
   onOpenInstall: () => void;
@@ -70,6 +71,7 @@ export function OverviewPanel({
   onSelectSkill,
   onJumpToAgent,
   onFixDiagnostic,
+  onOpenConflict,
   onDismissDiagnostics,
   onOpenLiveUpdate,
   onOpenInstall,
@@ -317,6 +319,12 @@ export function OverviewPanel({
           <ul className="mt-2.5 space-y-2 text-xs">
             {displayedDiagnostics.map((issue) => {
               const canFix = issue.code === 'CROSS_AGENT_LINK' || issue.code === 'BROKEN_LINK';
+              const canResolveConflict =
+                issue.code === 'DIVERGENT_COPY' ||
+                issue.code === 'DUPLICATE_NAME' ||
+                (issue.code === 'MANAGED_MOUNT_FAILED' &&
+                  issue.diagnosticParams?.reason !== 'antigravity-manifest' &&
+                  issue.diagnosticParams?.reason !== 'codex-disabled');
               return (
                 <li
                   key={issue.id}
@@ -344,6 +352,16 @@ export function OverviewPanel({
                       >
                         <Wrench className="h-3 w-3" />
                         {t(lang, 'diagFixBtn')}
+                      </button>
+                    )}
+                    {canResolveConflict && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenConflict(issue.skillName)}
+                        className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer"
+                      >
+                        <Wrench className="h-3 w-3" />
+                        {t(lang, 'diagResolveBtn')}
                       </button>
                     )}
                     <button
@@ -537,13 +555,14 @@ export function OverviewPanel({
                         className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] font-medium ${
                           att.broken
                             ? 'border-[var(--danger)]/40 bg-[var(--danger-soft)] text-[var(--danger)]'
-                            : att.mode === 'native'
+                            : att.mode === 'native' || att.mode === 'manifest'
                               ? 'border-[var(--accent)]/30 bg-[var(--accent-soft)] text-[var(--accent)]'
                               : 'border-[var(--border)] bg-[var(--surface-subtle)] text-[var(--ink)]'
                         }`}
                       >
                         {att.agentName}
                         {att.mode === 'native' && <span className="opacity-75">· {t(lang, 'badgeNative')}</span>}
+                        {att.mode === 'manifest' && <span className="opacity-75">· {t(lang, 'badgeManifest')}</span>}
                         {att.broken && <span>· {t(lang, 'badgeBroken')}</span>}
                       </span>
                     ))}

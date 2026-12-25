@@ -103,3 +103,51 @@ test('detects tier-1 and tier-2 agents (Cursor, Windsurf, Hermes, WorkBuddy, Cod
     await fs.rm(tmpHome, { recursive: true, force: true });
   }
 });
+
+test('antigravityDetector discovers skills.json manifest entries and deduplicates against skills/', async () => {
+  const tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-env-hub-ag-manifest-'));
+
+  try {
+    const agConfigDir = path.join(tmpHome, '.gemini', 'config');
+    const agSkillsDir = path.join(agConfigDir, 'skills');
+    const externalDir = path.join(tmpHome, 'external-skills');
+    await fs.mkdir(agSkillsDir, { recursive: true });
+    await writeSkill(path.join(externalDir, 'linked-skill'), 'linked-skill');
+    await writeSkill(path.join(externalDir, 'manifest-only'), 'manifest-only');
+    await writeSkill(path.join(externalDir, 'excluded-skill'), 'excluded-skill');
+    await writeSkill(path.join(externalDir, 'unlisted-skill'), 'unlisted-skill');
+
+    await fs.symlink(
+      path.join(externalDir, 'linked-skill'),
+      path.join(agSkillsDir, 'linked-skill'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+
+    await fs.writeFile(
+      path.join(agConfigDir, 'skills.json'),
+      JSON.stringify({
+        exclude: ['excluded-skill'],
+        entries: [{ path: externalDir, include_only: ['linked-skill', 'manifest-only', 'excluded-skill'] }],
+      }),
+      'utf8',
+    );
+
+    const snapshot = await runFullScan({
+      homeDir: tmpHome,
+      skipEnv: true,
+      persistCache: false,
+    });
+
+    const agDetail = snapshot.agentDetails.antigravity;
+    assert.ok(agDetail);
+    assert.ok(agDetail.configFilesRead.some((f) => path.basename(f) === 'skills.json'));
+    const byName = new Map(agDetail.skills.map((s) => [s.name, s]));
+    assert.equal(byName.get('linked-skill')?.mode, process.platform === 'win32' ? 'junction' : 'symlink');
+    assert.equal(byName.get('manifest-only')?.mode, 'manifest');
+    assert.equal(byName.has('excluded-skill'), false);
+    assert.equal(byName.has('unlisted-skill'), false);
+    assert.equal(agDetail.skills.filter((s) => s.name === 'linked-skill').length, 1);
+  } finally {
+    await fs.rm(tmpHome, { recursive: true, force: true });
+  }
+});

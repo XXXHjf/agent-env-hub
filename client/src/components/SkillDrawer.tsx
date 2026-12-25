@@ -193,6 +193,7 @@ export function SkillDrawer({
     if (mode === 'symlink') return t(lang, 'modeSymlink');
     if (mode === 'directory') return t(lang, 'modeDirectory');
     if (mode === 'native') return t(lang, 'modeNative');
+    if (mode === 'manifest') return t(lang, 'modeManifest');
     return mode;
   };
 
@@ -331,7 +332,7 @@ export function SkillDrawer({
                 {agents.map((ag) => {
                   const att = skill.attachments.find((a) => a.agentId === ag.id && !a.broken);
                   const mounted = Boolean(att);
-                  const isDirectoryLocked = att?.mode === 'directory';
+                  const isDirectoryLocked = att?.mode === 'directory' || att?.mode === 'manifest';
                   const canToggle = !isDirectoryLocked && (skill.inSharedPool || ag.id !== 'codex');
 
                   return (
