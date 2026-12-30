@@ -35,7 +35,7 @@
     "demo": "tsx server/cli.ts --demo --no-open",
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "node dist/server/cli.js",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=1 tests/*.test.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit"
   },
   "dependencies": {
