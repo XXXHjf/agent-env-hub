@@ -10,16 +10,16 @@
 
 ## 快速体验
 
-在 Windows、macOS 或 Linux 上安装 [Node.js 22.19 及以上版本](https://nodejs.org/)，在终端运行以下命令。首次使用时按提示确认下载。
+在 Windows、macOS 或 Linux 上安装 [Node.js 22.19 及以上版本](https://nodejs.org/)，在终端运行以下命令。首次使用时按提示确认下载。命令中的参数只为本次运行允许从指定的发布地址安装。
 
 ```sh
-npx https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
+npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
 ```
 
 浏览器默认打开 `http://127.0.0.1:3847`。Hub 只监听本机，按 `Ctrl+C` 停止。请在需要管理的电脑上运行。想先看看效果，可以用内置示例数据启动，跳过本机扫描。
 
 ```sh
-npx https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz --demo
+npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz --demo
 ```
 
 ![总览展示各个 Agent、共享的 Skill 和诊断提示](https://raw.githubusercontent.com/XXXHjf/agent-env-hub/v0.3.1/docs/media/overview.png)
