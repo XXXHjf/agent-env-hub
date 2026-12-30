@@ -128,7 +128,12 @@ test('CLI --sync reconciles managed skill links and Antigravity skills.json in o
     },
   );
 
-  assert.match(stdout, /Synced 1 managed skill\(s\) across 2 agent\(s\) \(0 diagnostic\(s\)\)/);
+  // The executable probe may discover an agent already installed on the host.
+  // The test only creates two filesystem-backed agents, so verify the stable
+  // minimum and keep the assertion independent of the caller's PATH.
+  const syncMatch = stdout.match(/Synced 1 managed skill\(s\) across (\d+) agent\(s\) \(0 diagnostic\(s\)\)/);
+  assert.ok(syncMatch);
+  assert.ok(Number(syncMatch[1]) >= 2);
   const canonicalReal = await fs.realpath(managedSkillDir);
   assert.equal(await fs.realpath(path.join(paths.claudeSkillsDir, 'sync-demo')), canonicalReal);
   assert.equal(await fs.realpath(path.join(paths.antigravitySkillsDir, 'sync-demo')), canonicalReal);
