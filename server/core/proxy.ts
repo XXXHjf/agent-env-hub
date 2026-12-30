@@ -119,7 +119,7 @@ export async function proxiedFetch(
   const init: UndiciRequestInit = {
     signal: AbortSignal.timeout(options.timeoutMs ?? 8000),
     headers: {
-      'user-agent': 'agent-env-hub/0.3.0',
+      'user-agent': 'agent-env-hub/0.3.1',
       ...options.headers,
     },
   };

@@ -72,7 +72,7 @@ function readPackageVersion(): string {
   } catch {
     // ignore
   }
-  return '0.3.0';
+  return '0.3.1';
 }
 
 function openBrowser(url: string): void {
