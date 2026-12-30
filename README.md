@@ -1,41 +1,34 @@
 # AgentEnv Hub
 
-**A lightweight local web console for managing your AI Agent skills, plugins, MCP servers, and local dev environment.**
+**English** · [简体中文](https://github.com/XXXHjf/agent-env-hub/blob/main/README.zh-CN.md)
 
-English | [简体中文](README.zh-CN.md)
+See which skills Codex, Claude Code, Cursor and other agents share. Choose which agents can use each skill, inspect plugins and MCP servers, and check your development tools from one local dashboard.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js >= 22.19](https://img.shields.io/badge/Node.js-%3E%3D22.19-339933.svg)](https://nodejs.org/)
-[![Cross-Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](#)
+[![Checks](https://github.com/XXXHjf/agent-env-hub/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/XXXHjf/agent-env-hub/actions/workflows/checks.yml)
+[![Node.js 22.19+](https://img.shields.io/badge/Node.js-22.19%2B-339933.svg)](https://nodejs.org/)
+[![MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://github.com/XXXHjf/agent-env-hub/blob/main/LICENSE)
 
-AgentEnv Hub scans your existing local agent directories. You can opt individual skills into Hub management and choose which installed agents can use them.
+## Quick start
 
----
-
-## Quick Start
-
-Install Node.js 22.19 or later, download or clone this repository, and run these commands in its directory.
+Install [Node.js 22.19 or later](https://nodejs.org/) on Windows, macOS or Linux. Run the command below and confirm the download when prompted.
 
 ```sh
-npm ci
-npm run build
-npm start
+npx https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
 ```
 
-Run Hub on each computer you want to manage. The browser connects to `http://127.0.0.1:3847` by default. Database controls use registered Windows services, services managed by the active Homebrew installation on macOS, or systemd units via `systemctl` on Linux. Use the original manager for multiple matching instances, Docker, Postgres.app and manual installations. CLI detection uses the launching terminal’s PATH. Upgrade support depends on the installation method, manager and account permissions. Use official download links for manual upgrades.
+Hub opens `http://127.0.0.1:3847` by default. It listens on loopback only. Run it on the machine you want to manage and press `Ctrl+C` to stop. To explore the dashboard with sample data and skip local scanning, use the demo command.
 
-For demo data run `npm start -- --demo`.
-
-```text
--p, --port <port>   Port to bind on 127.0.0.1 (default: 3847)
---demo              Run with built-in demo dataset
---sync              Reconcile managed skill links & manifests once and exit
---no-open           Do not open the browser automatically
--v, --version       Print version
--h, --help          Show help
+```sh
+npx https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz --demo
 ```
 
----
+![Overview of detected agents, shared skills and diagnostics](https://raw.githubusercontent.com/XXXHjf/agent-env-hub/v0.3.1/docs/media/overview.png)
+
+### Other ways to run Hub
+
+- [Download the v0.3.1 package](https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz) and run `npx ./agent-env-hub-0.3.1.tgz` in the download directory.
+- On a headless machine, add `--no-open` and use SSH local port forwarding. Use `--port 4850` to choose a different port.
+- `--sync` reconciles real links and manifests with saved scopes, then exits. It cannot be combined with `--demo`. See `--help` for all options.
 
 ## Manage a local skill
 
@@ -44,6 +37,20 @@ Open a skill in the overview, select its agents, then choose **Migrate to Hub**.
 Reopen the skill and choose **Save scope** to change its agents. **Select all** saves a global policy. A full rescan adds links for newly detected supported agents. A selected list stays fixed. Codex receives an explicit link like other agents. For Antigravity, Hub also syncs an `include_only` entry for `~/.agent-env-hub/skills/` in `~/.gemini/config/skills.json` (preserving any user `entries`, `inherits`, and `exclude`) so Antigravity discovers managed skills on Windows without duplicating files. Clear all selections on a managed skill to keep only its Hub copy. Existing Codex disable rules are reported and left intact. If another skill occupies a destination, Hub preserves it and reports the conflict.
 
 Repository subdirectory imports use Hub storage directly. GitHub installs through the Skills CLI retain the CLI’s layout until you explicitly migrate a skill. Built-in system skills and external link targets are outside the migration workflow.
+
+Hub resolves home directories reached through Windows junctions or POSIX symlinks when matching skills and Codex disable rules. Skills linked to external directories remain ineligible for migration.
+
+The recording below uses an isolated sample profile. Run Hub in normal mode to save a scope. Demo mode leaves migration controls hidden.
+
+![Selecting agents for a skill and saving its access scope](https://raw.githubusercontent.com/XXXHjf/agent-env-hub/v0.3.1/docs/media/skill-scope.gif)
+
+## Check your development environment
+
+Compare installed and recommended tool versions, inspect upgrade commands and follow links to release notes. CLI detection uses the launching terminal’s PATH. In-app upgrades depend on how the tool was installed and on account permissions.
+
+![Development tools with installed versions, status and available updates](https://raw.githubusercontent.com/XXXHjf/agent-env-hub/v0.3.1/docs/media/environment.png)
+
+Database controls support registered Windows services, the active Homebrew installation on macOS, and systemd units on Linux. Use the original manager for multiple matching instances, Docker, Postgres.app and manual installations.
 
 ## Key Features
 
@@ -70,25 +77,18 @@ Repository subdirectory imports use Hub storage directly. GitHub installs throug
   - Switch language, color theme, and proxy settings inside the Settings view.
   - Export a redacted Markdown or JSON environment inventory in one click.
 
----
+## Run from source
 
-## Development
-
-```bash
+```sh
+git clone https://github.com/XXXHjf/agent-env-hub.git
+cd agent-env-hub
 npm ci
-npm run dev
+npm run build
+npm start
 ```
 
-Available scripts:
-
-- `npm run dev` — Run Hono API (`127.0.0.1:3847`) + Vite client (`127.0.0.1:3848`) with hot reload
-- `npm run demo` — Start server in `--demo` mode
-- `npm run build` — Build frontend & compile server to `dist/`
-- `npm test` — Run unit and integration tests (`node --import tsx --test`)
-- `npm run typecheck` — Typecheck both client and server
-
----
+Use `npm run dev` for the API (3847) and Vite (3848) with hot reload. `npm run demo` builds and starts the demo. Run `npm run typecheck` and `npm test` before submitting changes. After building, run `npm run test:package` to check the installed CLI, web assets and API.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/XXXHjf/agent-env-hub/blob/main/LICENSE)
