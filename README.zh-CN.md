@@ -10,21 +10,27 @@
 
 ## 快速体验
 
-在 Windows、macOS 或 Linux 上安装 [Node.js 22.19 及以上版本](https://nodejs.org/)，在终端运行以下命令。首次使用时按提示确认下载。命令中的参数只为本次运行允许从指定的发布地址安装。
+在 Windows、macOS 或 Linux 上安装 [Node.js 22.19 及以上版本](https://nodejs.org/)，在终端运行以下命令。首次使用时按提示确认下载。
 
 ```sh
-npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
+npx agent-env-hub
 ```
 
 浏览器默认打开 `http://127.0.0.1:3847`。Hub 只监听本机，按 `Ctrl+C` 停止。请在需要管理的电脑上运行。想先看看效果，可以用内置示例数据启动，跳过本机扫描。
 
 ```sh
-npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz --demo
+npx agent-env-hub --demo
 ```
 
 ![总览展示各个 Agent、共享的 Skill 和诊断提示](https://raw.githubusercontent.com/XXXHjf/agent-env-hub/v0.3.1/docs/media/overview.png)
 
 ### 其他启动方式
+
+也可以从 GitHub 的正式版直接启动。
+
+```sh
+npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
+```
 
 - [下载 v0.3.1 安装包](https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz) 后，在下载目录运行 `npx ./agent-env-hub-0.3.1.tgz`。
 - 在无桌面的主机上加 `--no-open`，可通过 SSH 本地端口转发访问控制台。用 `--port 4850` 指定其他端口。

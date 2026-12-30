@@ -10,21 +10,27 @@ See which skills Codex, Claude Code, Cursor and other agents share. Choose which
 
 ## Quick start
 
-Install [Node.js 22.19 or later](https://nodejs.org/) on Windows, macOS or Linux. Run the command below and confirm the download when prompted. The flag permits this release URL for the current command only.
+Install [Node.js 22.19 or later](https://nodejs.org/) on Windows, macOS or Linux. Run the command below and confirm the download when prompted.
 
 ```sh
-npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
+npx agent-env-hub
 ```
 
 Hub opens `http://127.0.0.1:3847` by default. It listens on loopback only. Run it on the machine you want to manage and press `Ctrl+C` to stop. To explore the dashboard with sample data and skip local scanning, use the demo command.
 
 ```sh
-npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz --demo
+npx agent-env-hub --demo
 ```
 
 ![Overview of detected agents, shared skills and diagnostics](https://raw.githubusercontent.com/XXXHjf/agent-env-hub/v0.3.1/docs/media/overview.png)
 
 ### Other ways to run Hub
+
+You can also run the prebuilt GitHub release directly.
+
+```sh
+npx --allow-remote=root https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz
+```
 
 - [Download the v0.3.1 package](https://github.com/XXXHjf/agent-env-hub/releases/download/v0.3.1/agent-env-hub-0.3.1.tgz) and run `npx ./agent-env-hub-0.3.1.tgz` in the download directory.
 - On a headless machine, add `--no-open` and use SSH local port forwarding. Use `--port 4850` to choose a different port.
