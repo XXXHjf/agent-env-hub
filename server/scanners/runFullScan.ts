@@ -8,6 +8,7 @@ import { aggregateSkillsAndAgents } from './skills/aggregator.js';
 
 export interface FullScanOptions {
   homeDir?: string;
+  paths?: HomePaths;
   detectors?: AgentDetector[];
   skipEnv?: boolean;
   persistCache?: boolean;
@@ -15,7 +16,7 @@ export interface FullScanOptions {
 
 export async function runFullScan(options: FullScanOptions = {}): Promise<SnapshotData> {
   const start = Date.now();
-  const paths: HomePaths = getHomePaths(options.homeDir);
+  const paths = options.paths ?? getHomePaths(options.homeDir);
   const detectors = options.detectors ?? defaultAgentDetectors;
 
   const [detectedAgents, envTools] = await Promise.all([

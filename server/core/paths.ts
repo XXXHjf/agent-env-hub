@@ -1,8 +1,10 @@
+import { realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 export interface HomePaths {
   homeDir: string;
+  homeAlias?: string;
   agentsDir: string;
   sharedSkillsDir: string;
   managedSkillsDir: string;
@@ -26,12 +28,27 @@ export interface HomePaths {
   codexSkillsDir: string;
 }
 
+// Scan results use real paths, so canonicalize the home prefix. A new home
+// can still have a linked parent.
+function resolveHome(dir: string): string {
+  try {
+    return realpathSync.native(dir);
+  } catch (error) {
+    const parent = path.dirname(dir);
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || parent === dir) throw error;
+    return path.join(resolveHome(parent), path.basename(dir));
+  }
+}
+
 export function getHomePaths(homeDir = os.homedir()): HomePaths {
-  const resolvedHome = path.resolve(homeDir);
+  const requested = path.resolve(homeDir);
+  const resolvedHome = resolveHome(requested);
   const hubDataDir = path.join(resolvedHome, '.agent-env-hub');
-  const xdgState = resolvedHome === path.resolve(os.homedir()) ? process.env.XDG_STATE_HOME : undefined;
+  const xdgState = process.env.XDG_STATE_HOME && resolvedHome === resolveHome(path.resolve(os.homedir()))
+    ? process.env.XDG_STATE_HOME : undefined;
   return {
     homeDir: resolvedHome,
+    homeAlias: requested === resolvedHome ? undefined : requested,
     agentsDir: path.join(resolvedHome, '.agents'),
     sharedSkillsDir: path.join(resolvedHome, '.agents', 'skills'),
     skillLockPath: xdgState ? path.resolve(xdgState, 'skills', '.skill-lock.json')
@@ -72,6 +89,13 @@ export function isPathInside(candidate: string, parentDir: string): boolean {
   const c = normalizePathKey(candidate);
   const p = normalizePathKey(parentDir);
   return c === p || c.startsWith(p + path.sep);
+}
+
+// Preserve the rule's mount path while comparing it against canonical home paths.
+export function resolveHomeAlias(candidate: string, paths: HomePaths): string {
+  const alias = paths.homeAlias;
+  if (!alias || !path.isAbsolute(candidate) || !isPathInside(candidate, alias)) return candidate;
+  return path.join(paths.homeDir, path.relative(alias, candidate));
 }
 
 /**

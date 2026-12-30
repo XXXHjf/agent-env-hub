@@ -8,7 +8,7 @@ import type {
   SnapshotData,
 } from '../../shared/types.js';
 import { backupFile } from '../core/backup.js';
-import { getHomePaths, isPathInside, normalizePathKey, redactHomeDir } from '../core/paths.js';
+import { getHomePaths, isPathInside, normalizePathKey, redactHomeDir, resolveHomeAlias, type HomePaths } from '../core/paths.js';
 
 function symlinkType(): 'junction' | 'dir' {
   return process.platform === 'win32' ? 'junction' : 'dir';
@@ -23,6 +23,7 @@ function patchCodexSkillConfigToml(
   skillName: string,
   skillCanonicalPath: string,
   enable: boolean,
+  paths: HomePaths,
 ): string {
   const skillMdPath = path.join(skillCanonicalPath, 'SKILL.md');
   const dirKey = normalizePathKey(skillCanonicalPath);
@@ -54,7 +55,7 @@ function patchCodexSkillConfigToml(
         const pathMatch = bl.match(/^\s*path\s*=\s*(['"])(.+)\1\s*$/);
         if (pathMatch) {
           const rawP = pathMatch[1] === '"' ? pathMatch[2].replace(/\\\\/g, '\\') : pathMatch[2];
-          const key = normalizePathKey(rawP);
+          const key = normalizePathKey(resolveHomeAlias(rawP, paths));
           if (key === dirKey || key === mdKey) {
             matches = true;
           }
@@ -178,9 +179,9 @@ export async function toggleSkillAttachment(
   enable: boolean,
   snapshot: SnapshotData,
   dryRun: boolean,
-  homeDir?: string,
+  home?: string | HomePaths,
 ): Promise<MutationPreview> {
-  const paths = getHomePaths(homeDir ?? snapshot.homeDir);
+  const paths = home === undefined || typeof home === 'string' ? getHomePaths(home ?? snapshot.homeDir) : home;
   const detail = snapshot.agentDetails[agentId];
   if (!detail) {
     throw new Error(`未检测到已安装的 Agent: ${agentId}`);
@@ -190,7 +191,7 @@ export async function toggleSkillAttachment(
   if (agentId === 'codex' && skill.inSharedPool) {
     const configTomlPath = path.join(paths.codexDir, 'config.toml');
     const before = await fs.readFile(configTomlPath, 'utf8').catch(() => '');
-    const after = patchCodexSkillConfigToml(before, skill.name, skill.canonicalPath, enable);
+    const after = patchCodexSkillConfigToml(before, skill.name, skill.canonicalPath, enable, paths);
     const diffText = createTwoFilesPatch('config.toml (before)', 'config.toml (after)', before, after);
 
     const preview: MutationPreview = {

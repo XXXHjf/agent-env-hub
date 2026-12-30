@@ -10,7 +10,7 @@ import type {
   PluginCacheEntry,
   PluginItem,
 } from '../../../shared/types.js';
-import type { HomePaths } from '../../core/paths.js';
+import { resolveHomeAlias, type HomePaths } from '../../core/paths.js';
 import {
   extractSafeAntigravityPlugins,
   extractSafeCodexToml,
@@ -366,7 +366,9 @@ export const codexDetector: AgentDetector = {
           configFilesRead.push(configTomlPath);
           const safe = extractSafeCodexToml(parsed);
           mcpServers = safe.mcpServers;
-          disabledSharedSkills = safe.disabledSkills;
+          disabledSharedSkills = safe.disabledSkills.map(rule =>
+            rule.path ? { ...rule, path: resolveHomeAlias(rule.path, paths) } : rule,
+          );
           for (const p of safe.plugins) {
             const [shortName, source] = p.id.includes('@') ? p.id.split('@', 2) : [p.id, undefined];
             plugins.push({

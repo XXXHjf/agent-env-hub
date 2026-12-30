@@ -126,7 +126,7 @@ export function createApp(options: CreateAppOptions = {}) {
       return memorySnapshot;
     }
     if (!scanInFlight) {
-      scanInFlight = runFullScan({ homeDir: paths.homeDir })
+      scanInFlight = runFullScan({ paths })
         .then((snap) => {
           memorySnapshot = snap;
           return snap;
@@ -792,7 +792,7 @@ export function createApp(options: CreateAppOptions = {}) {
       body.enable,
       data,
       dryRun,
-      paths.homeDir,
+      paths,
     );
     const snapshot = dryRun ? data : await triggerScan();
     return c.json({ preview, snapshot });
