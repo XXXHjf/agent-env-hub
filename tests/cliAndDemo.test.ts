@@ -107,6 +107,20 @@ test('install streaming and reveal routes accept known references in demo mode',
   assert.equal((await post(reveal, { path: 'C:/Windows' })).status, 400);
 });
 
+test('demo mode cannot trigger a real sync', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-demo-sync-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  await assert.rejects(
+    execFileAsync(process.execPath, ['--import', 'tsx', 'server/cli.ts', '--demo', '--sync'], {
+      env: { ...process.env, HOME: home, USERPROFILE: home },
+      windowsHide: true,
+      timeout: 20000,
+    }),
+    /--demo and --sync cannot be used together/,
+  );
+  await assert.rejects(fs.stat(getHomePaths(home).hubDataDir), { code: 'ENOENT' });
+});
+
 test('CLI --sync reconciles managed skill links and Antigravity skills.json in one shot', async (t) => {
   const tmpHome = await fs.mkdtemp(path.join(os.tmpdir(), 'hub-cli-sync-'));
   t.after(() => fs.rm(tmpHome, { recursive: true, force: true }));

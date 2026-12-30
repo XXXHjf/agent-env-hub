@@ -136,6 +136,12 @@ Options:
     return;
   }
 
+  if (args.demo && args.sync) {
+    console.error('[agent-env-hub] --demo and --sync cannot be used together.');
+    process.exitCode = 1;
+    return;
+  }
+
   if (args.sync) {
     const snapshot = await runFullScan({ skipEnv: true });
     const managedCount = snapshot.skills.filter((s) => s.managedScope).length;
